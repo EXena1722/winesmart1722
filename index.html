@@ -184,33 +184,58 @@
       color: #b5bcc7;
     }
 
-    /* 0번 좌우 페이지 이동 보조 버튼 (* / # 위치) */
+    /* 0번 좌우 페이지 이동 버튼 (* / # 위치) */
     .nav-btn {
+      position: relative;
       display: flex;
+      flex-direction: column;
       align-items: center;
       justify-content: center;
       background-color: #e6e9ef;
       color: #475569;
       border: 1px solid #d5dae2;
+      border-bottom: 2px solid #c5ccd8;
       border-radius: 8px;
-      font-size: 15px;
+      padding: 15px 4px 6px;
+      font-size: 14px;
       font-weight: 700;
       cursor: pointer;
       outline: none;
-      padding: 0;
       -webkit-appearance: none;
       appearance: none;
       user-select: none;
       -webkit-user-select: none;
+      transition: background-color 0.08s ease, transform 0.08s ease;
     }
 
-    .nav-btn:active {
-      background-color: #d5dce6;
+    .nav-btn .slot-key {
+      background-color: #dce1ea;
+      color: #475569;
+    }
+
+    .nav-btn:focus {
+      background-color: #eff6ff;
+      color: #1d4ed8;
+      border-color: #2563eb;
+      border-bottom-color: #1d4ed8;
+      box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.24);
+    }
+
+    .nav-btn:focus .slot-key {
+      background-color: #dbeafe;
+      color: #2563eb;
+    }
+
+    .nav-btn:active,
+    .nav-btn.is-pressed {
+      background-color: #dbeafe;
+      transform: translateY(1px);
     }
 
     .nav-btn:disabled {
-      opacity: 0.28;
+      opacity: 0.3;
       cursor: default;
+      border-bottom-width: 1px;
     }
 
     /* 최하단: 향후 검색창 추가용 예약 공간 */
@@ -254,20 +279,20 @@
         slots: {
           "1": { name: "나무위키", url: "https://namu.wiki" },
           "2": { name: "아카라이브", url: "https://arca.live" },
-          "3": { name: "SCP", url: "https://scpko.wikidot.com/" },
+          "3": { name: "kone.gg", url: "https://kone.gg" },
           "4": { name: "DDG Lite", url: "https://lite.duckduckgo.com/lite/" },
           "5": { name: "GeekNews", url: "https://news.hada.io" },
           "6": { name: "cl1p.net", url: "https://cl1p.net" }, // 원하면 뒤에 /고정경로 추가
           "7": { name: "날씨", url: "https://wttr.in/Seoul?n&lang=ko" }, // Seoul을 원하는 지역으로 변경 가능
           "8": { name: "68news", url: "http://68k.news" },
-          "9": { name: "위키백과", url: "https://ko.m.wiktionary.org" },
-          "0": { name: "A Dark Room", url: "https://adarkroom.doublespeakgames.com/?lang=ko" }
+          "9": { name: "낱말사전", url: "https://ko.m.wiktionary.org" },
+          "0": { name: "", url: "" }
         }
       },
       {
-        title: "PAGE 2",
+        title: "GAME",
         slots: {
-          "1": { name: "", url: "" },
+          "1": { name: "2048", url: "https://gabrielecirulli.github.io/2048/" },
           "2": { name: "", url: "" },
           "3": { name: "", url: "" },
           "4": { name: "", url: "" },
@@ -333,12 +358,24 @@
     }
 
     function createNavButton(direction) {
+      const isPrev = direction < 0;
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "nav-btn " + (direction < 0 ? "nav-prev" : "nav-next");
-      btn.textContent = direction < 0 ? "◀" : "▶";
-      btn.setAttribute("aria-label", direction < 0 ? "이전 페이지" : "다음 페이지");
+      btn.className = "nav-btn " + (isPrev ? "nav-prev" : "nav-next");
+      btn.setAttribute("aria-label", isPrev ? "이전 페이지 (*)" : "다음 페이지 (#)");
       btn.setAttribute("tabindex", "-1");
+
+      const keyBadge = document.createElement("span");
+      keyBadge.className = "slot-key";
+      keyBadge.textContent = isPrev ? "*" : "#";
+
+      const arrow = document.createElement("span");
+      arrow.className = "nav-arrow";
+      arrow.textContent = isPrev ? "◀" : "▶";
+
+      btn.appendChild(keyBadge);
+      btn.appendChild(arrow);
+
       btn.addEventListener("click", function () {
         goToPage(currentPage + direction);
       });
@@ -395,14 +432,19 @@
         const nextBtn = pageEl.querySelector(".nav-next");
         if (prevBtn) {
           prevBtn.disabled = !LOOP_PAGES && (currentPage === 0);
+          prevBtn.setAttribute("tabindex", (isActive && !prevBtn.disabled) ? "0" : "-1");
         }
         if (nextBtn) {
           nextBtn.disabled = !LOOP_PAGES && (currentPage === total - 1);
+          nextBtn.setAttribute("tabindex", (isActive && !nextBtn.disabled) ? "0" : "-1");
         }
       }
 
       // 페이지 전환 시 기존 포커스 정리
-      if (document.activeElement && document.activeElement.classList.contains("slot--filled")) {
+      if (document.activeElement && (
+        document.activeElement.classList.contains("slot--filled") ||
+        document.activeElement.classList.contains("nav-btn")
+      )) {
         document.activeElement.blur();
       }
     }
@@ -424,29 +466,85 @@
       }
     }
 
-    function moveFocus(step) {
+    function isCellFocusable(el) {
+      if (!el) return false;
+      if (el.classList.contains("slot--filled")) return true;
+      if (el.classList.contains("nav-btn") && !el.disabled) return true;
+      return false;
+    }
+
+    // 현재 페이지 내부 4x3 그리드 D패드 2D 이동
+    function moveFocusGrid(dr, dc) {
       const activePage = pageEls[currentPage];
       if (!activePage) return;
 
-      const links = activePage.querySelectorAll("a.slot--filled");
-      if (links.length === 0) return;
+      const cells = activePage.children;
+      const totalCells = cells.length; // 12 (4행 x 3열)
+      const cols = 3;
+      const rows = 4;
 
       let currentIdx = -1;
-      for (let i = 0; i < links.length; i++) {
-        if (links[i] === document.activeElement) {
+      for (let i = 0; i < totalCells; i++) {
+        if (cells[i] === document.activeElement) {
           currentIdx = i;
           break;
         }
       }
 
-      let nextIdx;
+      // 아직 포커스가 없으면 현재 페이지의 첫 번째 활성화 항목 선택
       if (currentIdx === -1) {
-        nextIdx = step > 0 ? 0 : links.length - 1;
-      } else {
-        nextIdx = (currentIdx + step + links.length) % links.length;
+        for (let i = 0; i < totalCells; i++) {
+          if (isCellFocusable(cells[i])) {
+            cells[i].focus();
+            return;
+          }
+        }
+        return;
       }
 
-      links[nextIdx].focus();
+      // 좌/우 이동: 그리드 순서대로 이전/다음 활성화 항목 탐색
+      if (dc !== 0) {
+        for (let idx = currentIdx + dc; idx >= 0 && idx < totalCells; idx += dc) {
+          if (isCellFocusable(cells[idx])) {
+            cells[idx].focus();
+            return;
+          }
+        }
+        return;
+      }
+
+      // 상/하 이동: 1순위 같은 열, 2순위 해당 방향 다음 행에서 가장 가까운 열
+      if (dr !== 0) {
+        const curRow = Math.floor(currentIdx / cols);
+        const curCol = currentIdx % cols;
+
+        for (let r = curRow + dr; r >= 0 && r < rows; r += dr) {
+          const candidate = cells[r * cols + curCol];
+          if (isCellFocusable(candidate)) {
+            candidate.focus();
+            return;
+          }
+        }
+
+        for (let r = curRow + dr; r >= 0 && r < rows; r += dr) {
+          let bestEl = null;
+          let bestDist = 99;
+          for (let c = 0; c < cols; c++) {
+            const candidate = cells[r * cols + c];
+            if (isCellFocusable(candidate)) {
+              const dist = Math.abs(c - curCol);
+              if (dist < bestDist) {
+                bestDist = dist;
+                bestEl = candidate;
+              }
+            }
+          }
+          if (bestEl) {
+            bestEl.focus();
+            return;
+          }
+        }
+      }
     }
 
     function openSlotByKey(digit) {
@@ -462,12 +560,27 @@
       }, 70);
     }
 
+    function triggerPageSwitch(direction) {
+      const activePage = pageEls[currentPage];
+      const selector = direction < 0 ? ".nav-prev" : ".nav-next";
+      const btn = activePage ? activePage.querySelector(selector) : null;
+
+      if (btn && !btn.disabled) {
+        btn.classList.add("is-pressed");
+        setTimeout(function () {
+          btn.classList.remove("is-pressed");
+        }, 120);
+      }
+
+      goToPage(currentPage + direction);
+    }
+
     function extractDigit(e) {
       if (e.key && e.key.length === 1 && e.key >= "0" && e.key <= "9") {
         return e.key;
       }
       const code = e.keyCode || e.which;
-      if (code >= 48 && code <= 57) {
+      if (!e.shiftKey && code >= 48 && code <= 57) {
         return String(code - 48);
       }
       if (code >= 96 && code <= 105) {
@@ -490,27 +603,37 @@
       const key = e.key;
       const code = e.keyCode || e.which;
 
-      // D패드 좌/우: 페이지 전환
+      // * 키: 이전 페이지 / # 키: 다음 페이지
+      if (key === "*" || code === 170 || code === 106) {
+        e.preventDefault();
+        triggerPageSwitch(-1);
+        return;
+      }
+      if (key === "#" || code === 163) {
+        e.preventDefault();
+        triggerPageSwitch(1);
+        return;
+      }
+
+      // D패드 상/하/좌/우: 현재 페이지 내부 2D 이동
       if (key === "ArrowLeft" || key === "Left" || code === 37) {
         e.preventDefault();
-        goToPage(currentPage - 1);
+        moveFocusGrid(0, -1);
         return;
       }
       if (key === "ArrowRight" || key === "Right" || code === 39) {
         e.preventDefault();
-        goToPage(currentPage + 1);
+        moveFocusGrid(0, 1);
         return;
       }
-
-      // D패드 상/하: 현재 페이지 내 등록된 항목 포커스 이동
       if (key === "ArrowDown" || key === "Down" || code === 40) {
         e.preventDefault();
-        moveFocus(1);
+        moveFocusGrid(1, 0);
         return;
       }
       if (key === "ArrowUp" || key === "Up" || code === 38) {
         e.preventDefault();
-        moveFocus(-1);
+        moveFocusGrid(-1, 0);
         return;
       }
 
@@ -548,7 +671,7 @@
 
     // 뒤로가기로 돌아왔을 때 눌림 효과 초기화
     window.addEventListener("pageshow", function () {
-      const pressed = document.querySelectorAll(".slot.is-pressed");
+      const pressed = document.querySelectorAll(".is-pressed");
       for (let i = 0; i < pressed.length; i++) {
         pressed[i].classList.remove("is-pressed");
       }
