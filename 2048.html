@@ -61,6 +61,8 @@
       font-size: 12px;
       font-weight: 700;
       text-decoration: none;
+      white-space: nowrap;
+      flex-shrink: 0;
       cursor: pointer;
       outline: none;
       -webkit-appearance: none;
@@ -90,6 +92,8 @@
       margin-left: 4px;
       text-align: center;
       min-width: 52px;
+      white-space: nowrap;
+      flex-shrink: 0;
     }
 
     .score-label {
@@ -106,6 +110,24 @@
       font-weight: 700;
       line-height: 1.2;
       font-variant-numeric: tabular-nums;
+    }
+
+    @media (max-width: 350px) {
+      .topbar .btn {
+        padding: 5px 6px;
+        margin-right: 3px;
+        font-size: 11px;
+      }
+
+      .score-box {
+        padding: 2px 5px;
+        margin-left: 3px;
+        min-width: 46px;
+      }
+
+      .score-val {
+        font-size: 12px;
+      }
     }
 
     .board-wrap {
@@ -257,6 +279,7 @@
     (function () {
       var SIZE = 4;
       var STORAGE_KEY = "wine_smart_2048_v1";
+      var DEFAULT_HINT = "D패드 / 2·4·6·8 / 스와이프 · * 홈 · 0 되돌리기";
 
       var boardEl = document.getElementById("board");
       var wrapEl = document.getElementById("board-wrap");
@@ -397,13 +420,14 @@
 
         var merged = [];
         var gained = 0;
+        var reached2048 = false;
         for (i = 0; i < nonZero.length; i++) {
           if (i + 1 < nonZero.length && nonZero[i] === nonZero[i + 1]) {
             var val = nonZero[i] * 2;
             merged.push(val);
             gained += val;
-            if (val === 2048 && !won) {
-              won = true;
+            if (val === 2048) {
+              reached2048 = true;
             }
             i++;
           } else {
@@ -415,7 +439,7 @@
           merged.push(0);
         }
 
-        return { line: merged, gained: gained };
+        return { line: merged, gained: gained, reached2048: reached2048 };
       }
 
       function move(dir) {
@@ -424,8 +448,11 @@
 
         var backupGrid = cloneGrid(grid);
         var backupScore = score;
+        var backupWon = won;
+        var backupKeepPlaying = keepPlaying;
         var moved = false;
         var totalGained = 0;
+        var reached2048 = false;
         var r, c, line, res;
 
         if (dir === "left" || dir === "right") {
@@ -435,6 +462,7 @@
             res = slideLine(line);
             if (dir === "right") res.line.reverse();
             totalGained += res.gained;
+            if (res.reached2048) reached2048 = true;
             for (c = 0; c < SIZE; c++) {
               if (grid[r][c] !== res.line[c]) moved = true;
               grid[r][c] = res.line[c];
@@ -448,6 +476,7 @@
             res = slideLine(line);
             if (dir === "down") res.line.reverse();
             totalGained += res.gained;
+            if (res.reached2048) reached2048 = true;
             for (r = 0; r < SIZE; r++) {
               if (grid[r][c] !== res.line[r]) moved = true;
               grid[r][c] = res.line[r];
@@ -457,9 +486,17 @@
 
         if (!moved) return;
 
-        prevState = { grid: backupGrid, score: backupScore };
+        prevState = {
+          grid: backupGrid,
+          score: backupScore,
+          won: backupWon,
+          keepPlaying: backupKeepPlaying
+        };
         score += totalGained;
         if (score > best) best = score;
+        if (reached2048 && !won) {
+          won = true;
+        }
 
         spawnTile();
         gameOver = !canMove();
@@ -471,6 +508,8 @@
         if (!prevState) return;
         grid = prevState.grid;
         score = prevState.score;
+        won = prevState.won;
+        keepPlaying = prevState.keepPlaying;
         prevState = null;
         lastSpawn = null;
         gameOver = false;
@@ -478,7 +517,22 @@
         render();
       }
 
+      function clearNewConfirm() {
+        if (newConfirmTimer) {
+          clearTimeout(newConfirmTimer);
+          newConfirmTimer = null;
+        }
+        hintEl.textContent = DEFAULT_HINT;
+      }
+
+      function continuePlaying() {
+        keepPlaying = true;
+        saveState();
+        render();
+      }
+
       function startNewGame() {
+        clearNewConfirm();
         grid = createEmptyGrid();
         score = 0;
         won = false;
@@ -522,10 +576,13 @@
         if (won && !keepPlaying) {
           overlayTitleEl.textContent = "2048 달성!";
           continueBtn.style.display = "inline-block";
+          continueBtn.textContent = "계속하기 (OK)";
+          retryBtn.textContent = "다시 시작";
           overlayEl.className = "overlay is-visible";
         } else if (gameOver) {
           overlayTitleEl.textContent = "GAME OVER";
           continueBtn.style.display = "none";
+          retryBtn.textContent = "다시 시작 (OK)";
           overlayEl.className = "overlay is-visible";
         } else {
           overlayEl.className = "overlay";
@@ -534,16 +591,13 @@
 
       function requestNewGameByKey() {
         if (newConfirmTimer) {
-          clearTimeout(newConfirmTimer);
-          newConfirmTimer = null;
-          hintEl.textContent = "D패드 / 2·4·6·8 / 스와이프 · * 홈 · 0 되돌리기";
           startNewGame();
           return;
         }
         hintEl.textContent = "# 키를 한 번 더 누르면 새 게임 시작";
         newConfirmTimer = setTimeout(function () {
           newConfirmTimer = null;
-          hintEl.textContent = "D패드 / 2·4·6·8 / 스와이프 · * 홈 · 0 되돌리기";
+          hintEl.textContent = DEFAULT_HINT;
         }, 2000);
       }
 
@@ -551,11 +605,7 @@
       undoBtn.addEventListener("click", undo);
       newBtn.addEventListener("click", startNewGame);
       retryBtn.addEventListener("click", startNewGame);
-      continueBtn.addEventListener("click", function () {
-        keepPlaying = true;
-        saveState();
-        render();
-      });
+      continueBtn.addEventListener("click", continuePlaying);
 
       // 키패드 & D패드 조작
       document.addEventListener("keydown", function (e) {
@@ -578,11 +628,18 @@
           return;
         }
 
-        // 게임 종료 오버레이 상태에서 OK(Enter) 누르면 재시작
-        if ((key === "Enter" || code === 13) && gameOver) {
-          e.preventDefault();
-          startNewGame();
-          return;
+        // 오버레이 상태에서 OK(Enter / D패드 중앙키) 처리
+        if (key === "Enter" || code === 13 || code === 23) {
+          if (won && !keepPlaying) {
+            e.preventDefault();
+            continuePlaying();
+            return;
+          }
+          if (gameOver) {
+            e.preventDefault();
+            startNewGame();
+            return;
+          }
         }
 
         // 0 키: 되돌리기
@@ -611,9 +668,14 @@
       // 터치 스와이프 조작
       var sx = 0;
       var sy = 0;
+      var touchTracking = false;
 
       boardEl.addEventListener("touchstart", function (e) {
-        if (e.touches.length !== 1) return;
+        if (e.touches.length !== 1) {
+          touchTracking = false;
+          return;
+        }
+        touchTracking = true;
         sx = e.touches[0].clientX;
         sy = e.touches[0].clientY;
       }, false);
@@ -622,8 +684,16 @@
         e.preventDefault();
       }, false);
 
+      boardEl.addEventListener("touchcancel", function () {
+        touchTracking = false;
+      }, false);
+
       boardEl.addEventListener("touchend", function (e) {
-        if (e.changedTouches.length !== 1) return;
+        if (!touchTracking || e.changedTouches.length !== 1) {
+          touchTracking = false;
+          return;
+        }
+        touchTracking = false;
         var dx = e.changedTouches[0].clientX - sx;
         var dy = e.changedTouches[0].clientY - sy;
         var ax = Math.abs(dx);

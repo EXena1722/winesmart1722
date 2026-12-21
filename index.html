@@ -431,11 +431,11 @@
         const prevBtn = pageEl.querySelector(".nav-prev");
         const nextBtn = pageEl.querySelector(".nav-next");
         if (prevBtn) {
-          prevBtn.disabled = !LOOP_PAGES && (currentPage === 0);
+          prevBtn.disabled = !LOOP_PAGES && (i === 0);
           prevBtn.setAttribute("tabindex", (isActive && !prevBtn.disabled) ? "0" : "-1");
         }
         if (nextBtn) {
-          nextBtn.disabled = !LOOP_PAGES && (currentPage === total - 1);
+          nextBtn.disabled = !LOOP_PAGES && (i === total - 1);
           nextBtn.setAttribute("tabindex", (isActive && !nextBtn.disabled) ? "0" : "-1");
         }
       }
@@ -648,19 +648,34 @@
     // 터치 좌우 스와이프 지원
     let touchStartX = 0;
     let touchStartY = 0;
+    let touchTracking = false;
+    let suppressClickUntil = 0;
 
     viewportEl.addEventListener("touchstart", function (e) {
-      if (e.touches.length !== 1) return;
+      if (e.touches.length !== 1) {
+        touchTracking = false;
+        return;
+      }
+      touchTracking = true;
       touchStartX = e.touches[0].clientX;
       touchStartY = e.touches[0].clientY;
     }, { passive: true });
 
+    viewportEl.addEventListener("touchcancel", function () {
+      touchTracking = false;
+    }, { passive: true });
+
     viewportEl.addEventListener("touchend", function (e) {
-      if (e.changedTouches.length !== 1) return;
+      if (!touchTracking || e.changedTouches.length !== 1) {
+        touchTracking = false;
+        return;
+      }
+      touchTracking = false;
       const dx = e.changedTouches[0].clientX - touchStartX;
       const dy = e.changedTouches[0].clientY - touchStartY;
 
       if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+        suppressClickUntil = Date.now() + 300;
         if (dx < 0) {
           goToPage(currentPage + 1);
         } else {
@@ -668,6 +683,13 @@
         }
       }
     }, { passive: true });
+
+    viewportEl.addEventListener("click", function (e) {
+      if (Date.now() < suppressClickUntil) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    }, true);
 
     // 뒤로가기로 돌아왔을 때 눌림 효과 초기화
     window.addEventListener("pageshow", function () {
